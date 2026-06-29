@@ -1,0 +1,29 @@
+# Configuration
+config.sh
+*.local.sh
+
+# Generated jobs
+artifacts/genai-jobs/*.yaml
+!artifacts/genai-jobs/.gitkeep
+
+# Rundeck CLI
+.rd/
+
+# Logs
+*.log
+/tmp/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Claude Code
+.claude/memory/
+.claude/transcripts/

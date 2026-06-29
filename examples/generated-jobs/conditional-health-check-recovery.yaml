@@ -1,0 +1,79 @@
+- name: conditional-steps-health-check-recovery
+  description: Demonstrates branching logic - Step 1 checks service health, Step 2 runs if healthy (maintenance), Step 3 runs if unhealthy (recovery)
+  group: demo/conditional-steps
+  id: 6170bb9f-16dd-4d76-8685-daffcf92095a
+  uuid: 6170bb9f-16dd-4d76-8685-daffcf92095a
+  defaultTab: nodes
+  executionEnabled: true
+  loglevel: INFO
+  nodeFilterEditable: false
+  nodesSelectedByDefault: true
+  scheduleEnabled: true
+  sequence:
+    keepgoing: true
+    strategy: sequential
+    commands:
+    - description: Step 1 - Check service health status
+      script: |-
+        #!/bin/bash
+        set -euo pipefail
+
+        echo "=== Service Health Check ==="
+        echo "Checking service status..."
+
+        # Randomly simulate health check success or failure
+        RANDOM_CHECK=$((RANDOM % 2))
+
+        if [ $RANDOM_CHECK -eq 0 ]; then
+          echo "✓ Service is healthy"
+          echo "health_status=healthy"
+        else
+          echo "✗ Service is unhealthy"
+          echo "health_status=unhealthy"
+        fi
+
+        # Always exit 0 so workflow continues to conditional steps
+        exit 0
+      scriptInterpreter: bash
+      interpreterArgsQuoted: false
+      plugins:
+        LogFilter:
+        - type: key-value-data
+          config:
+            regex: ^(health_status)=(.+)$
+            logData: 'true'
+
+    - conditionGroups:
+      - - key: ${data.health_status}
+          operator: ==
+          value: healthy
+      description: Step 2 - Healthy Path (Routine Maintenance)
+      nodeStep: true
+      subSteps:
+      - description: Service is healthy - perform routine maintenance
+        exec: echo "✓ [MAINTENANCE BRANCH] Service is healthy - performing routine maintenance"
+      - description: Update service configuration
+        exec: echo "✓ [MAINTENANCE BRANCH] Updating service configuration files"
+      - description: Clear old logs
+        exec: echo "✓ [MAINTENANCE BRANCH] Clearing old log files to free up disk space"
+
+    - conditionGroups:
+      - - key: ${data.health_status}
+          operator: ==
+          value: unhealthy
+      description: Step 3 - Unhealthy Path (Recovery Actions)
+      nodeStep: true
+      subSteps:
+      - description: Service is unhealthy - initiate recovery
+        exec: echo "✗ [RECOVERY BRANCH] Service is unhealthy - initiating recovery procedures"
+      - description: Restart service
+        exec: echo "✗ [RECOVERY BRANCH] Restarting service to restore functionality"
+      - description: Verify service is now running
+        exec: echo "✗ [RECOVERY BRANCH] Verifying service has successfully restarted"
+      - description: Send alert to ops team
+        exec: echo "✗ [RECOVERY BRANCH] Sending alert notification to operations team"
+  plugins:
+    ExecutionLifecycle:
+      roi-metrics:
+        userRoiData: '[{"key":"time_saved","label":"Manual Work Saved","value":"0.5","desc":"Automated health check and recovery decision-making"}]'
+  tags: genai,demo,conditional-steps,branching,health-check

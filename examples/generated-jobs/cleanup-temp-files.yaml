@@ -1,0 +1,241 @@
+- name: cleanup-temp-files
+  group: system-maintenance/disk
+  description: Clean up temporary files older than 7 days from /tmp and /var/tmp directories. Includes pre-check disk usage, safe cleanup, and verification of space reclaimed.
+  id: 5bfbc43b-4a11-418f-ab39-b890eba3567a
+  uuid: 5bfbc43b-4a11-418f-ab39-b890eba3567a
+  defaultTab: nodes
+  executionEnabled: true
+  loglevel: INFO
+  nodeFilterEditable: false
+  nodesSelectedByDefault: true
+  scheduleEnabled: true
+  nodefilters:
+    dispatch:
+      excludePrecedence: true
+      keepgoing: false
+      rankOrder: ascending
+      successOnEmptyNodeFilter: false
+      threadcount: '1'
+    filter: tags:linux
+  options:
+  - name: age_days
+    label: Age (Days)
+    description: |-
+      Files older than this many days will be removed from temporary directories.
+      - 7: default safe value, removes week-old temp files
+      - 3: more aggressive cleanup for space-constrained systems
+      - 14: conservative cleanup for systems with active temp file usage
+      Do not set below 2 days to avoid removing recently created files that may still be in use.
+    required: true
+    value: '7'
+    regex: ^[2-9]|[1-9][0-9]+$
+  - name: dry_run
+    label: Dry Run Mode
+    description: |-
+      When enabled, shows which files would be deleted without actually removing them.
+      - true: preview mode, no files deleted (recommended for first run)
+      - false: execute cleanup and actually remove files
+      Use dry run first to verify the scope of cleanup before running in execution mode.
+    required: true
+    enforced: true
+    value: 'true'
+    values:
+    - 'true'
+    - 'false'
+    valuesListDelimiter: ','
+  sequence:
+    keepgoing: false
+    strategy: sequential
+    commands:
+    - description: Pre-check - Capture current disk usage before cleanup
+      script: |-
+        set -euo pipefail
+
+        echo "=== Disk Usage Before Cleanup ==="
+        df -h /tmp /var/tmp 2>/dev/null || df -h /
+
+        # Capture metrics for comparison
+        TMP_USAGE=$(df -k /tmp 2>/dev/null | tail -1 | awk '{print $3}' || echo "0")
+        VAR_TMP_USAGE=$(df -k /var/tmp 2>/dev/null | tail -1 | awk '{print $3}' || echo "0")
+
+        echo "tmp_before_kb=$TMP_USAGE"
+        echo "var_tmp_before_kb=$VAR_TMP_USAGE"
+
+        echo ""
+        echo "=== Files to be evaluated (older than @option.age_days@ days) ==="
+        FILE_COUNT=0
+
+        # Count files in /tmp
+        if [ -d /tmp ]; then
+          TMP_COUNT=$(find /tmp -type f -mtime +@option.age_days@ 2>/dev/null | wc -l || echo "0")
+          FILE_COUNT=$((FILE_COUNT + TMP_COUNT))
+          echo "/tmp: $TMP_COUNT files"
+        fi
+
+        # Count files in /var/tmp
+        if [ -d /var/tmp ]; then
+          VAR_TMP_COUNT=$(find /var/tmp -type f -mtime +@option.age_days@ 2>/dev/null | wc -l || echo "0")
+          FILE_COUNT=$((FILE_COUNT + VAR_TMP_COUNT))
+          echo "/var/tmp: $VAR_TMP_COUNT files"
+        fi
+
+        echo "files_to_cleanup=$FILE_COUNT"
+
+        if [ "$FILE_COUNT" -eq 0 ]; then
+          echo ""
+          echo "No files older than @option.age_days@ days found. No cleanup needed."
+        fi
+      scriptInterpreter: bash
+      interpreterArgsQuoted: false
+      plugins:
+        LogFilter:
+        - type: key-value-data
+          config:
+            regex: ^(tmp_before_kb|var_tmp_before_kb|files_to_cleanup)=(.+)$
+            logData: 'true'
+      errorhandler:
+        script: |-
+          set -euo pipefail
+          echo "error=pre-check-failed"
+          echo "Failed to capture disk usage on ${node.name}"
+        scriptInterpreter: bash
+        interpreterArgsQuoted: false
+        keepgoingOnSuccess: true
+    - description: Cleanup - Remove old temporary files from /tmp and /var/tmp
+      script: |-
+        set -euo pipefail
+
+        DRY_RUN="@option.dry_run@"
+        AGE_DAYS="@option.age_days@"
+        FILES_TO_CLEANUP="@data.files_to_cleanup@"
+
+        if [ "$FILES_TO_CLEANUP" = "0" ]; then
+          echo "No files to clean up. Skipping cleanup step."
+          echo "files_deleted=0"
+          exit 0
+        fi
+
+        echo "=== Cleanup Mode: $([ "$DRY_RUN" = "true" ] && echo "DRY RUN (preview only)" || echo "EXECUTION (files will be deleted)") ==="
+        echo ""
+
+        DELETED_COUNT=0
+
+        # Cleanup /tmp
+        if [ -d /tmp ]; then
+          echo "Processing /tmp..."
+          if [ "$DRY_RUN" = "true" ]; then
+            find /tmp -type f -mtime +${AGE_DAYS} -print 2>/dev/null | head -20 || true
+            TMP_DELETED=$(find /tmp -type f -mtime +${AGE_DAYS} 2>/dev/null | wc -l || echo "0")
+          else
+            TMP_DELETED=$(find /tmp -type f -mtime +${AGE_DAYS} -delete -print 2>/dev/null | wc -l || echo "0")
+          fi
+          DELETED_COUNT=$((DELETED_COUNT + TMP_DELETED))
+          echo "/tmp: $TMP_DELETED files $([ "$DRY_RUN" = "true" ] && echo "would be" || echo "") deleted"
+        fi
+
+        # Cleanup /var/tmp
+        if [ -d /var/tmp ]; then
+          echo "Processing /var/tmp..."
+          if [ "$DRY_RUN" = "true" ]; then
+            find /var/tmp -type f -mtime +${AGE_DAYS} -print 2>/dev/null | head -20 || true
+            VAR_TMP_DELETED=$(find /var/tmp -type f -mtime +${AGE_DAYS} 2>/dev/null | wc -l || echo "0")
+          else
+            VAR_TMP_DELETED=$(find /var/tmp -type f -mtime +${AGE_DAYS} -delete -print 2>/dev/null | wc -l || echo "0")
+          fi
+          DELETED_COUNT=$((DELETED_COUNT + VAR_TMP_DELETED))
+          echo "/var/tmp: $VAR_TMP_DELETED files $([ "$DRY_RUN" = "true" ] && echo "would be" || echo "") deleted"
+        fi
+
+        echo ""
+        echo "files_deleted=$DELETED_COUNT"
+
+        if [ "$DRY_RUN" = "true" ]; then
+          echo ""
+          echo "✓ Dry run complete. Set dry_run=false to execute cleanup."
+        fi
+      scriptInterpreter: bash
+      interpreterArgsQuoted: false
+      plugins:
+        LogFilter:
+        - type: key-value-data
+          config:
+            regex: ^(files_deleted)=(.+)$
+            logData: 'true'
+      errorhandler:
+        script: |-
+          set -euo pipefail
+          echo "error=cleanup-failed"
+          echo "Failed to clean up temporary files on ${node.name}"
+          echo "This may be due to permission issues or files in use"
+        scriptInterpreter: bash
+        interpreterArgsQuoted: false
+        keepgoingOnSuccess: true
+    - description: Post-verification - Confirm disk space reclaimed
+      script: |-
+        set -euo pipefail
+
+        DRY_RUN="@option.dry_run@"
+        FILES_DELETED="@data.files_deleted@"
+
+        if [ "$DRY_RUN" = "true" ]; then
+          echo "Skipping post-verification in dry run mode."
+          echo "space_reclaimed_kb=0"
+          exit 0
+        fi
+
+        echo "=== Disk Usage After Cleanup ==="
+        df -h /tmp /var/tmp 2>/dev/null || df -h /
+
+        # Capture metrics after cleanup
+        TMP_AFTER=$(df -k /tmp 2>/dev/null | tail -1 | awk '{print $3}' || echo "0")
+        VAR_TMP_AFTER=$(df -k /var/tmp 2>/dev/null | tail -1 | awk '{print $3}' || echo "0")
+
+        echo "tmp_after_kb=$TMP_AFTER"
+        echo "var_tmp_after_kb=$VAR_TMP_AFTER"
+
+        # Calculate space reclaimed
+        TMP_BEFORE="@data.tmp_before_kb@"
+        VAR_TMP_BEFORE="@data.var_tmp_before_kb@"
+
+        TMP_RECLAIMED=$((TMP_BEFORE - TMP_AFTER))
+        VAR_TMP_RECLAIMED=$((VAR_TMP_BEFORE - VAR_TMP_AFTER))
+        TOTAL_RECLAIMED=$((TMP_RECLAIMED + VAR_TMP_RECLAIMED))
+
+        echo ""
+        echo "=== Cleanup Summary ==="
+        echo "Files deleted: $FILES_DELETED"
+        echo "Space reclaimed: $((TOTAL_RECLAIMED / 1024)) MB"
+        echo "space_reclaimed_kb=$TOTAL_RECLAIMED"
+
+        if [ "$TOTAL_RECLAIMED" -gt 0 ]; then
+          echo "✓ Cleanup successful - disk space reclaimed"
+        elif [ "$FILES_DELETED" -eq 0 ]; then
+          echo "✓ No files needed cleanup"
+        else
+          echo "⚠ Files deleted but minimal space reclaimed (files may have been small)"
+        fi
+      scriptInterpreter: bash
+      interpreterArgsQuoted: false
+      plugins:
+        LogFilter:
+        - type: key-value-data-multilines
+          config:
+            captureMultipleKeysValues: 'true'
+            hideOutput: 'false'
+            logData: 'true'
+            name: post-check
+            regex: ^(.+?)\s*=\s*(.+)
+      errorhandler:
+        script: |-
+          set -euo pipefail
+          echo "error=post-check-failed"
+          echo "Failed to verify disk usage after cleanup on ${node.name}"
+        scriptInterpreter: bash
+        interpreterArgsQuoted: false
+        keepgoingOnSuccess: true
+  plugins:
+    ExecutionLifecycle:
+      roi-metrics:
+        userRoiData: '[{"key":"time_saved","label":"Manual Work Saved","value":"0.5","desc":"Estimated hours saved by automating temp file cleanup"}]'
+  schedules: []
+  tags: genai,system-maintenance,disk-cleanup,linux
