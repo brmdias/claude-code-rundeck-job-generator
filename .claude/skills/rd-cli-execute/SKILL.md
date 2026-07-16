@@ -32,17 +32,17 @@ rd projects list
 
 **By UUID (preferred):**
 ```bash
-rd run -p <project> -j <job-uuid>
+rd run -p <project> -i <job-uuid>
 ```
 
 **By name:**
 ```bash
-rd run -p <project> --job <job-name>
+rd run -p <project> -j <job-name>
 ```
 
 **With options:**
 ```bash
-rd run -p <project> -j <job-uuid> -- -option1 value1 -option2 value2
+rd run -p <project> -i <job-uuid> -- -option1 value1 -option2 value2
 ```
 
 **Expected output:**
@@ -274,7 +274,7 @@ rd run -p <project> -j <uuid> -- -servers server1,server2,server3
 **Useful commands:**
 ```bash
 # Follow execution logs in real-time
-rd executions follow <execution-id>
+rd executions follow --eid <execution-id>
 
 # Get execution output
 rd executions logs <execution-id>
