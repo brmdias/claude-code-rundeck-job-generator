@@ -277,7 +277,7 @@ rd run -p <project> -j <uuid> -- -servers server1,server2,server3
 rd executions follow --eid <execution-id>
 
 # Get execution output
-rd executions logs <execution-id>
+rd executions follow <execution-id>
 
 # Kill running execution
 rd executions kill <execution-id>

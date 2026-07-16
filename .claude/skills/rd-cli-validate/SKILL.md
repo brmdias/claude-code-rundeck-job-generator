@@ -47,7 +47,7 @@ rd executions info <execution-id>
 Get full execution output:
 
 ```bash
-rd executions logs <execution-id>
+rd executions follow <execution-id>
 ```
 
 **Output format:**
@@ -59,7 +59,7 @@ rd executions logs <execution-id>
 
 **Save to file for analysis:**
 ```bash
-rd executions logs <execution-id> > /tmp/execution-<execution-id>.log
+rd executions follow <execution-id> > /tmp/execution-<execution-id>.log
 ```
 
 ### 4. Extract Captured Data
@@ -332,7 +332,7 @@ fi
 Verify execution on all target nodes:
 ```bash
 EXPECTED_NODES=3
-ACTUAL_NODES=$(rd executions logs <execution-id> | grep -o "^\[.*\]\[node-" | sort -u | wc -l)
+ACTUAL_NODES=$(rd executions follow <execution-id> | grep -o "^\[.*\]\[node-" | sort -u | wc -l)
 if [ "$ACTUAL_NODES" -eq "$EXPECTED_NODES" ]; then
   echo "✓ Executed on all $EXPECTED_NODES nodes"
 fi
@@ -363,7 +363,7 @@ fi
 
 **RD CLI Documentation:**
 - Execution info: `rd executions info --help`
-- Execution logs: `rd executions logs --help`
+- Execution logs: `rd executions follow --help`
 - Output formats: `--outformat json|yaml|csv`
 
 **Useful commands:**
@@ -375,13 +375,13 @@ rd executions info <execution-id> --outformat json
 rd executions info <execution-id> --outformat json | jq '.job.outputContext'
 
 # Filter logs by step
-rd executions logs <execution-id> | grep "\[STEP-"
+rd executions follow <execution-id> | grep "\[STEP-"
 
 # Get only error output
-rd executions logs <execution-id> | grep -i "error\|fail\|exception"
+rd executions follow <execution-id> | grep -i "error\|fail\|exception"
 
 # Count successful steps
-rd executions logs <execution-id> | grep -c "SUCCESS"
+rd executions follow <execution-id> | grep -c "SUCCESS"
 ```
 
 ## JSON Output Context Structure
