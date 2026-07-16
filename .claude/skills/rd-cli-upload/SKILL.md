@@ -78,7 +78,8 @@ rd jobs list -p <project> -j <job-name>
 
 **Output format:**
 ```
-<job-name> (<job-uuid>) - <group>
+# 1 Jobs in project <project>
+<JOB_UUID> <JOB_GROUP>/<JOB_NAME>
 ```
 
 ## Arguments
