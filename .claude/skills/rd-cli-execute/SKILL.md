@@ -77,7 +77,7 @@ Execution <execution-id> completed with status: succeeded
 After follow completes, optionally fetch structured details:
 
 ```bash
-rd executions info <execution-id>
+rd executions info -e <execution-id>
 ```
 
 **Capture:**
@@ -119,10 +119,10 @@ rd executions follow --eid $EXECUTION_ID
 # Check exit code
 if [ $? -eq 0 ]; then
   echo "✅ Execution completed successfully"
-  rd executions info $EXECUTION_ID
+  rd executions info -e $EXECUTION_ID
 else
   echo "❌ Execution failed"
-  rd executions info $EXECUTION_ID
+  rd executions info -e $EXECUTION_ID
   exit 1
 fi
 ```
