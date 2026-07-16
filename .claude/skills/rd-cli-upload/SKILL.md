@@ -58,7 +58,8 @@ rd jobs load -p <project> -f <yaml-file-path> --format yaml
 
 **Expected output:**
 ```
-Succeeded loading 1 Job
+# 1 Jobs Succeeded:                                                        
+<JOB_UUID> <job-group>/<job-name>
 ```
 
 **Capture job details:**
@@ -72,7 +73,7 @@ Succeeded loading 1 Job
 List jobs in project to confirm upload:
 
 ```bash
-rd jobs list -p <project> --name <job-name>
+rd jobs list -p <project> -j <job-name>
 ```
 
 **Output format:**
