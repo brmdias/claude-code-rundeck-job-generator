@@ -52,32 +52,29 @@ Execution started: [<execution-id>]
 
 **Capture:** Execution ID from output (numeric value in brackets).
 
-### 3. Monitor Execution
+### 3. Follow Execution
 
-Poll execution status until completion:
+Follow the execution in real-time until completion:
 
 ```bash
-rd executions query -p <project> -i <execution-id>
+rd executions follow --eid <execution-id>
 ```
+
+**Behavior:**
+- Streams job output in real-time
+- Blocks terminal until job completes
+- Automatically exits when execution finishes
+- Exit code reflects execution status (0 = success, non-zero = failure)
 
 **Expected output:**
 ```
-Execution <execution-id>:
-  Status: running | succeeded | failed
-  Project: <project>
-  User: <username>
-  Job: <job-name>
-  Started: <timestamp>
+[execution output streams here...]
+Execution <execution-id> completed with status: succeeded
 ```
-
-**Polling strategy:**
-- Check status every 5 seconds
-- Maximum wait: 5 minutes (300 seconds)
-- If still running after 5 minutes, report timeout
 
 ### 4. Get Execution Details
 
-Once completed, fetch full details:
+After follow completes, optionally fetch structured details:
 
 ```bash
 rd executions info <execution-id>
@@ -108,32 +105,26 @@ When invoked via skill, expect:
 /rd-cli-execute <uuid> my-test-project node-filter=my-runner-node
 ```
 
-## Status Polling Loop
+## Execution Flow
 
-Implement execution monitoring:
+Simple implementation:
 
 ```bash
 #!/bin/bash
 EXECUTION_ID=$1
-PROJECT=$2
-MAX_WAIT=300  # 5 minutes
-INTERVAL=5    # 5 seconds
-ELAPSED=0
 
-while [ $ELAPSED -lt $MAX_WAIT ]; do
-  STATUS=$(rd executions query -p $PROJECT -i $EXECUTION_ID | grep "Status:" | awk '{print $2}')
-  
-  if [ "$STATUS" = "succeeded" ] || [ "$STATUS" = "failed" ] || [ "$STATUS" = "aborted" ]; then
-    echo "Execution completed with status: $STATUS"
-    exit 0
-  fi
-  
-  sleep $INTERVAL
-  ELAPSED=$((ELAPSED + INTERVAL))
-done
+# Follow execution until completion
+rd executions follow --eid $EXECUTION_ID
 
-echo "Execution timeout after ${MAX_WAIT} seconds"
-exit 1
+# Check exit code
+if [ $? -eq 0 ]; then
+  echo "✅ Execution completed successfully"
+  rd executions info $EXECUTION_ID
+else
+  echo "❌ Execution failed"
+  rd executions info $EXECUTION_ID
+  exit 1
+fi
 ```
 
 ## Error Handling
@@ -162,10 +153,10 @@ Error: Required option 'xyz' not provided
 Solution: Check job definition, provide missing options in execution command
 ```
 
-**Execution timeout:**
+**Execution interrupted:**
 ```
-Warning: Execution still running after 5 minutes
-Solution: Job may be hung, check execution manually, consider increasing timeout
+Error: Follow command interrupted (Ctrl+C)
+Solution: Execution continues running on server, check status with: rd executions query -i <execution-id>
 ```
 
 ## Output Format
@@ -206,22 +197,6 @@ If execution fails:
 - Check plugin dependencies
 ```
 
-If execution times out:
-```
-⚠️ Execution timeout
-
-**Execution ID:** <execution-id>
-**Status:** Still running after 5 minutes
-**Elapsed:** 300 seconds
-
-**Execution URL:** $RD_URL/project/<project>/execution/show/<execution-id>
-
-**Actions:**
-- Check execution manually at URL above
-- Job may be hung or running long operation
-- Consider killing execution if stuck
-```
-
 ## Execution with Options
 
 **Simple options:**
@@ -255,12 +230,12 @@ rd run -p <project> -j <uuid> -- -servers server1,server2,server3
 
 ## Best Practices
 
-- **Always wait** for execution to complete before validation
+- **Always follow** execution to completion using `rd executions follow --eid`
 - **Capture execution ID** immediately from run command output
 - **Use UUID** instead of job name for more reliable execution
 - **Provide required options** to avoid execution failures
 - **Check node availability** before executing node-targeted jobs
-- **Set realistic timeout** based on expected job duration
+- **Stream output** provides real-time feedback on long-running jobs
 
 ## Reference
 
