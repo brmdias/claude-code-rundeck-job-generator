@@ -15,8 +15,8 @@ All formats validated from real Rundeck exports. Use exact field names and struc
 - [Kubernetes - Describe Object](#kubernetes---describe-object)
 - [Kubernetes - List Objects](#kubernetes---list-objects)
 - [Kubernetes - Run Script in Container](#kubernetes---run-script-in-container)
-- [JSON Array Iterator](#json-array-iterator)
 - [Conditional Logic](#conditional-logic)
+- [Export Variable (export-var)](#export-variable-export-var)
 
 ---
 
@@ -325,99 +325,6 @@ Spins up an ad-hoc container in the cluster, runs a script, tears it down.
 
 ---
 
-## JSON Array Iterator
-
-Iterates over a JSON array and executes a script for each item. Commercial feature (Rundeck Enterprise / Runbook Automation).
-
-**Two variants:**
-1. **Workflow step** (RECOMMENDED): `iterate-json-command-plugin` - runs locally
-2. **Node step**: `iterate-json-script-nodestep-plugin` - runs on remote nodes
-
-### Recommended: Workflow Step Variant
-
-```yaml
-- type: iterate-json-command-plugin
-  nodeStep: false
-  description: Process each project
-  configuration:
-    jsonArray: '@data.projects_json@'
-    printIterationData: 'false'
-    stopIterationOnFailure: 'false'
-    script: |-
-      #!/bin/bash
-      set -euo pipefail
-      
-      PROJECT="$vars.name"
-      echo "Processing project: ${PROJECT}"
-      
-      # Access JSON object properties via $vars.property_name
-```
-
-**Configuration:**
-- `jsonArray` - JSON array inline or from captured data (e.g., `'@data.projects_json@'`)
-- `printIterationData` - Verbose logging (`'true'` or `'false'`)
-- `stopIterationOnFailure` - Halt loop on first failure (`'true'` or `'false'`)
-- `script` - Script content to execute for each item
-
-**Key rules:**
-- JSON array must be **array of objects**: `[{"name":"project1"},{"name":"project2"}]`
-- Access properties via `$vars.property_name` (e.g., `$vars.name`, `$vars.id`)
-- `nodeStep: false` always
-- Use `@option.name@` for job options inside script
-- Use `@data.name@` to reference captured data
-- Does NOT require `scriptInterpreter` or `interpreterArgsQuoted`
-- Does NOT support `errorhandler` blocks
-
-### Common Pattern - Discover then Iterate
-
-```yaml
-# Step 1: Build JSON array and capture it
-- description: Discover all projects
-  script: |-
-    #!/bin/bash
-    set -euo pipefail
-    
-    # Build JSON array of objects (not simple strings!)
-    JSON_ARRAY='[{"name":"project1"},{"name":"project2"}]'
-    
-    # Output for log filter to capture
-    echo "projects_json=${JSON_ARRAY}"
-  scriptInterpreter: bash
-  interpreterArgsQuoted: false
-  plugins:
-    LogFilter:
-    - type: key-value-data-multilines
-      config:
-        captureMultipleKeysValues: 'true'
-        hideOutput: 'false'
-        logData: 'true'
-        name: discovery
-        regex: ^(.+?)\s*=\s*(.+)
-
-# Step 2: Iterate over captured JSON array
-- type: iterate-json-command-plugin
-  nodeStep: false
-  description: Process each project
-  configuration:
-    jsonArray: '@data.projects_json@'
-    printIterationData: 'false'
-    stopIterationOnFailure: 'false'
-    script: |-
-      #!/bin/bash
-      set -euo pipefail
-      
-      PROJECT="$vars.name"
-      echo "Processing: ${PROJECT}"
-```
-
-**Use when:**
-- Processing dynamic lists discovered at runtime
-- Cross-project orchestration
-- Batch operations over variable-length arrays
-- Fan-out pattern where each item needs identical processing
-
----
-
 ## Conditional Logic
 
 Conditional logic steps execute sub-steps only when runtime conditions are met. Commercial feature (Rundeck Enterprise / Runbook Automation).
@@ -476,3 +383,34 @@ Conditional logic steps execute sub-steps only when runtime conditions are met. 
 - Operators: symbol-based `==`, `!=` (NEVER word-based)
 - Sub-steps key: `subSteps` (NEVER `steps`)
 - Condition groups: array of arrays with `- -` notation
+
+---
+
+## Export Variable (export-var)
+
+Uplifts a captured `${data.<name>}` value into the job's global/export context, making it accessible to `notification` blocks. This is the ONLY way to get a captured value into a PagerDuty/email/webhook/Slack notification payload -- `${data.<name>}` itself is NOT visible in `notification` blocks.
+
+```yaml
+- configuration:
+    export: http_status
+    group: export
+    value: ${data.http_status*}
+  description: Uplifting HTTP status data variable to be used in notifications
+  nodeStep: false
+  type: export-var
+```
+
+**Fields:**
+- `export` - The name the value will be referenced by: `${export.<export>}`
+- `group` - Always `export`
+- `value` - `${data.<name>*}` (the trailing `*` is required -- pulls the captured value across nodes/attempts)
+- `nodeStep` - `false`, this is a workflow step, not a node step
+- `type` - `export-var`
+
+**Placement:** Add one `export-var` step immediately after the step whose LogFilter captures the value(s) needed downstream. Add one `export-var` step per value.
+
+**Referencing the exported value:**
+- In `notification` blocks and everywhere else: `${export.<export>}`
+- Inside `script` blocks: `@export.<export>@`
+
+See [PagerDuty Integration](patterns.md#pagerduty-integration) in `patterns.md` for a full working example.

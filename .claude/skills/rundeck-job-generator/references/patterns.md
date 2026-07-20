@@ -59,6 +59,88 @@ notification:
 - `payload_class` - Event class (optional classification)
 - `images` - Comma-separated image URLs (default: Rundeck logo)
 
+### Including Captured Data in Notification Payloads (CRITICAL)
+
+**`${data.<name>}` is NOT visible inside `notification` blocks.** Captured data is scoped to the workflow execution context (subsequent script/plugin/conditional steps) -- notifications render in a separate context and will send the literal, un-substituted string (e.g. `status ${data.http_status}`) instead of the value.
+
+To include a captured value in a notification `payload_summary` (or any other notification field), uplift it first with an `export-var` workflow step, then reference `${export.<name>}` in the notification. See [Export Variable (export-var)](plugin-library.md#export-variable-export-var) for field details.
+
+**Broken (data variable referenced directly in notification):**
+```yaml
+notification:
+  onfailure:
+    plugin:
+      type: PagerDutyEventNotification
+      configuration:
+        action: trigger
+        payload_severity: critical
+        payload_summary: '[ALERT] /health check failed - status ${data.http_status}, response time ${data.response_time_ms}ms'
+        service_key_storage_path: keys/pagerduty/integration-key
+sequence:
+  commands:
+  - description: Check /health endpoint
+    plugins:
+      LogFilter:
+      - type: key-value-data-multilines
+        config:
+          captureMultipleKeysValues: 'true'
+          logData: 'true'
+          name: health-check-data
+          regex: ^(.+?)\s*=\s*(.+)
+    script: |-
+      #!/bin/bash
+      set -euo pipefail
+      echo "http_status=200"
+      echo "response_time_ms=150"
+    scriptInterpreter: bash
+```
+
+**Fixed (data uplifted to export, notification references `${export.*}`):**
+```yaml
+notification:
+  onfailure:
+    plugin:
+      type: PagerDutyEventNotification
+      configuration:
+        action: trigger
+        payload_severity: critical
+        payload_summary: '[ALERT] /health check failed - status ${export.http_status}, response time ${export.response_time_ms}ms'
+        service_key_storage_path: keys/pagerduty/integration-key
+sequence:
+  commands:
+  - description: Check /health endpoint
+    plugins:
+      LogFilter:
+      - type: key-value-data-multilines
+        config:
+          captureMultipleKeysValues: 'true'
+          logData: 'true'
+          name: health-check-data
+          regex: ^(.+?)\s*=\s*(.+)
+    script: |-
+      #!/bin/bash
+      set -euo pipefail
+      echo "http_status=200"
+      echo "response_time_ms=150"
+    scriptInterpreter: bash
+  - configuration:
+      export: http_status
+      group: export
+      value: ${data.http_status*}
+    description: Uplifting HTTP status data variable to be used in notifications
+    nodeStep: false
+    type: export-var
+  - configuration:
+      export: response_time_ms
+      group: export
+      value: ${data.response_time_ms*}
+    description: Uplifting response time data variable to be used in notifications
+    nodeStep: false
+    type: export-var
+```
+
+**Rule:** Whenever a notification's `payload_summary` (or any notification field) needs a captured value, add one `export-var` step per value immediately after the capturing step, and reference `${export.<name>}` -- never `${data.<name>}` -- inside the `notification` block.
+
 ---
 
 ## Python Script Support

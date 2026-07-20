@@ -91,7 +91,6 @@ Notifications add dependencies on external systems (Key Storage paths, integrati
 | SQL Runner | `true` | Connects to DB per node |
 | Ansible | `false` | Ansible manages inventory |
 | Conditional | `true` | Per-node conditional logic |
-| JSON Array Iterator | `false` (workflow) or `true` (node) | Depends on variant |
 
 ### 6. Variable Syntax (MOST CRITICAL RULE)
 
@@ -108,6 +107,7 @@ This is the single most important rule. Getting this wrong breaks jobs silently.
 | Job project | `@job.project@` | `${job.project}` |
 | Execution ID | `@job.execid@` | `${job.execid}` |
 | Username | `@job.username@` | `${job.username}` |
+| Exported/global variable | `@export.name@` | `${export.name}` |
 
 "Everywhere else" means: `exec` commands, plugin `configuration` blocks, node filters, notifications, job references, conditional `key` fields, K8s `objectYaml`, text/label fields, and any non-script input.
 
@@ -115,7 +115,30 @@ This is the single most important rule. Getting this wrong breaks jobs silently.
 - `@option.name@` or `@data.name@` outside of a `script` block
 - `RD_DATA_*`, `RD_JOB_*`, `RD_SERVER_URL`, or any `RD_*` environment variables - they don't work reliably
 
-### 7. Naming Conventions
+### 7. Notification Variables Require Export (CRITICAL)
+
+`${data.name}` is scoped to the workflow execution context (subsequent script/plugin/conditional steps). It is **NOT visible inside `notification` blocks** (PagerDuty, email, webhook, Slack, Teams, etc). If you reference `${data.name}` in a notification field like `payload_summary`, it renders as the literal, un-substituted string when the notification fires -- it will NOT be replaced with the captured value.
+
+**If a notification needs a captured value, uplift it first with an `export-var` workflow step:**
+
+```yaml
+- configuration:
+    export: http_status
+    group: export
+    value: ${data.http_status*}
+  description: Uplifting HTTP status data variable to be used in notifications
+  nodeStep: false
+  type: export-var
+```
+
+- Place this step immediately after the step whose LogFilter captures the value
+- Add one `export-var` step per captured value the notification needs
+- `value` uses `${data.<name>*}` (trailing `*` required)
+- Reference the result in the notification as `${export.<name>}` -- never `${data.<name>}`
+
+See `references/plugin-library.md` (Export Variable) and `references/patterns.md` (PagerDuty Integration) for full field details and worked examples.
+
+### 8. Naming Conventions
 
 **Job name:** kebab-case, action-oriented
 - Examples: `monitor-api-endpoint`, `install-claude-code`, `restart-apache-service`
@@ -125,7 +148,7 @@ This is the single most important rule. Getting this wrong breaks jobs silently.
 - Don't repeat name elements in group
 - Don't use more than 3 segments
 
-### 8. Multi-Step Design
+### 9. Multi-Step Design
 
 Jobs MUST be multi-step. Break workflows into logical phases:
 
@@ -136,7 +159,7 @@ Jobs MUST be multi-step. Break workflows into logical phases:
 
 Every step must have a clear `description` that states its purpose.
 
-### 9. Error Handlers
+### 10. Error Handlers
 
 For steps with external calls, file operations, or privileged commands, add error handlers.
 
@@ -148,13 +171,24 @@ Error handler MUST:
 
 ```yaml
 - description: Check disk usage
-  exec: df -h | grep /data
+  script: |-
+    #!/bin/bash
+    set -euo pipefail
+    df -h | grep /data
+  scriptInterpreter: bash
+  interpreterArgsQuoted: false
   errorhandler:
-    exec: echo "error=disk-check-failed" && echo "Failed to check disk on ${option.node-filter}"
+    script: |-
+      #!/bin/bash
+      set -euo pipefail
+      echo "error=disk-check-failed"
+      echo "Failed to check disk on @option.node-filter@"
+    scriptInterpreter: bash
+    interpreterArgsQuoted: false
     keepgoingOnSuccess: true
 ```
 
-### 10. Data Capture with Log Filters
+### 11. Data Capture with Log Filters
 
 **For single key=value:**
 ```yaml
@@ -192,6 +226,8 @@ plugins:
 ```
 
 **Important:** Each step runs in its own shell process. NO variables carry over. Values needed across steps must be passed via captured data using log filters.
+
+**Important:** Captured `${data.name}` values are only visible to later workflow steps -- NOT to `notification` blocks. If a notification needs one of these values, uplift it with an `export-var` step first (see Section 7).
 
 ## Job Structure Template
 
@@ -332,6 +368,7 @@ Before outputting, verify:
 - [ ] LogFilter regex has exactly two capture groups for key-value-data
 - [ ] Captured data accessed correctly in subsequent steps
 - [ ] No assumptions about variables carrying over between steps
+- [ ] No `${data.*}` references inside `notification` blocks -- each is uplifted via an `export-var` step and referenced as `${export.*}`
 
 ## Reference Files
 
